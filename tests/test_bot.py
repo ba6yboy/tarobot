@@ -8,6 +8,7 @@ from conftest import ADMIN, CLIENT, READER, photo
 from bot import ui
 from bot.catalog import Price
 from bot.client import parse_birth_date
+from bot.config import ConfigError, load_config
 from bot.db import AWAITING, DONE, PAID
 
 LIST, ASK = "🃏 Розклади", "💬 Задати питання"
@@ -218,3 +219,12 @@ async def test_express_is_offered_once_priced(tg, catalog):
 )
 def test_birth_date(raw, expected):
     assert parse_birth_date(raw) == expected
+
+
+def test_db_path_comes_from_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("BOT_TOKEN", "1:TEST")
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "bot.db"))
+    assert load_config().db_path == tmp_path / "bot.db"
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "missing" / "bot.db"))
+    with pytest.raises(ConfigError):
+        load_config()

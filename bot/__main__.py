@@ -18,7 +18,7 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     config = load_config()
     catalog = load_catalog(ROOT / "data" / "pricelist.xlsx")
-    db = Db(ROOT / "data" / "bot.db")
+    db = Db(config.db_path)
     if config.missing:
         logging.warning(
             "У .env не заповнено %s. Поки що працює лише команда /id.", ", ".join(config.missing)

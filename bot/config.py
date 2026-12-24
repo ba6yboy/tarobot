@@ -20,6 +20,7 @@ class Config:
     reader_id: int | None
     admin_id: int | None
     jar_url: str
+    db_path: Path = ROOT / "data" / "bot.db"
 
     @property
     def staff_ids(self) -> tuple[int, ...]:
@@ -54,4 +55,7 @@ def load_config() -> Config:
     jar_url = os.getenv("JAR_URL", "").strip().split("?")[0]
     if jar_url and not jar_url.startswith(JAR_PREFIX):
         raise ConfigError(f"JAR_URL має починатися з {JAR_PREFIX}")
-    return Config(token, _read_id("READER_ID"), _read_id("ADMIN_ID"), jar_url)
+    db_path = Path(os.getenv("DB_PATH", "").strip() or Config.db_path)
+    if not db_path.parent.is_dir():
+        raise ConfigError(f"DB_PATH: теки {db_path.parent} не існує. Чи під'єднано диск (volume)?")
+    return Config(token, _read_id("READER_ID"), _read_id("ADMIN_ID"), jar_url, db_path)
