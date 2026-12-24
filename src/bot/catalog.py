@@ -28,6 +28,10 @@ class Reading:
 class Button:
     label: str
     text: str
+    free_text: str | None = None  # текст на час, коли оплату вимкнено
+
+    def shown(self, payments: bool) -> str:
+        return self.text if payments or not self.free_text else self.free_text
 
 
 @dataclass(frozen=True)

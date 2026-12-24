@@ -97,8 +97,8 @@ def _load_readings(ws) -> tuple[Reading, ...]:
 
 def _load_buttons(ws) -> list[Button]:
     buttons = [
-        Button(str(label).strip(), str(text).strip())
-        for label, text, *_ in ws.iter_rows(min_row=2, values_only=True)
+        Button(str(label).strip(), str(text).strip(), str(free).strip() if free else None)
+        for label, text, free in ws.iter_rows(min_row=2, max_col=3, values_only=True)
         if label and text
     ]
     if len(buttons) != 5:

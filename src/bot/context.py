@@ -28,6 +28,7 @@ class Config:
     reader_id: int | None
     admin_id: int | None
     jar_url: str
+    payments: bool = True
 
     @property
     def staff_ids(self) -> tuple[int, ...]:
@@ -37,11 +38,9 @@ class Config:
     @property
     def missing(self) -> list[str]:
         """Що ще треба заповнити, щоб бот почав приймати замовлення."""
-        values = {
-            "READER_ID": self.reader_id,
-            "ADMIN_ID": self.admin_id,
-            "JAR_URL": self.jar_url,
-        }
+        values = {"READER_ID": self.reader_id, "ADMIN_ID": self.admin_id}
+        if self.payments:
+            values["JAR_URL"] = self.jar_url
         return [name for name, value in values.items() if not value]
 
     @property
@@ -65,7 +64,10 @@ def read_config(get: Callable[[str], str | None]) -> Config:
     jar_url = values["JAR_URL"].split("?")[0]
     if jar_url and not jar_url.startswith(JAR_PREFIX):
         raise ConfigError(f"JAR_URL має починатися з {JAR_PREFIX}")
-    return Config(values["BOT_TOKEN"], *ids, jar_url)
+    payments = (get("PAYMENTS") or "on").strip().lower()
+    if payments not in ("on", "off"):
+        raise ConfigError("PAYMENTS має бути on або off.")
+    return Config(values["BOT_TOKEN"], *ids, jar_url, payments == "on")
 
 
 # Надсилає JSON методу Telegram і повертає текст відповіді.

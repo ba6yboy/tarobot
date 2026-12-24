@@ -26,23 +26,27 @@ def inline(*rows: list[dict]) -> dict:
 # --- клієнт ---
 
 
-def main_menu(catalog: Catalog, staff: bool) -> dict:
+def main_menu(catalog: Catalog, staff: bool, payments: bool) -> dict:
     price, how, readings, ask = ({"text": t} for t in catalog.menu_labels)
-    rows = [[readings, price], [how], [ask]]
+    rows = [[readings, price] if payments else [readings], [how], [ask]]
     if staff:
         rows.append([{"text": STAFF_ORDERS}, {"text": STAFF_CLIENTS}])
     return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
 
 
-def readings_list(catalog: Catalog) -> str:
-    items = [f"<b>{r.no}. {q(r.title)}</b> · {r.price}\n{q(r.about)}" for r in catalog.readings]
-    return q(catalog.list.text) + "\n\n" + "\n\n".join(items)
+def readings_list(catalog: Catalog, payments: bool) -> str:
+    items = [
+        f"<b>{r.no}. {q(r.title)}</b>{f' · {r.price}' if payments else ''}\n{q(r.about)}"
+        for r in catalog.readings
+    ]
+    return q(catalog.list.shown(payments)) + "\n\n" + "\n\n".join(items)
 
 
-def card_caption(r: Reading) -> str:
+def card_caption(r: Reading, payments: bool) -> str:
     points = "\n".join(f"✦ {q(point)}" for point in r.questions)
-    text = f"<b>{q(r.title)}</b>\n<i>{q(r.about)}</i>\n\n{points}\n\n💰 {r.price} · ⏳ {q(r.term)}"
-    if r.express:
+    text = f"<b>{q(r.title)}</b>\n<i>{q(r.about)}</i>\n\n{points}\n\n"
+    text += f"💰 {r.price} · ⏳ {q(r.term)}" if payments else f"⏳ {q(r.term)}"
+    if payments and r.express:
         text += f"\n⚡ Експрес до 3 годин: {r.express}"
     return text
 
@@ -124,8 +128,10 @@ def order_summary(order) -> str:
     lines = [
         f"<b>Замовлення №{order['id']}</b> · клієнт №{order['user_id']}",
         f"🃏 {q(order['title'])}{' ⚡ експрес' if order['express'] else ''}",
-        f"💰 {order['price_uah']} грн · коментар <code>{payment_code(order['id'])}</code>",
     ]
+    if order["price_uah"]:
+        code = payment_code(order["id"])
+        lines.append(f"💰 {order['price_uah']} грн · коментар <code>{code}</code>")
     if order["paid_at"]:
         lines.append(time_left(order))
     return "\n".join(lines)

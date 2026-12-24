@@ -6,6 +6,8 @@
   "compatibility_flags": ["python_workers", "disable_python_external_sdk"],
   // Змінні, додані в панелі Cloudflare, не стираються під час оновлення коду.
   "keep_vars": true,
+  // Оплата: "off" вимикає її й ховає ціни, "on" повертає.
+  "vars": { "PAYMENTS": "off" },
   "assets": { "directory": "./public" },
   // Database ID бази tarobot з панелі Cloudflare додай сюди як "database_id".
   "d1_databases": [{ "binding": "DB", "database_name": "tarobot", "database_id": "b7ed3df5-9ef4-4b8a-9a9c-384090f104db" }],

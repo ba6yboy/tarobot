@@ -114,25 +114,28 @@ class Db:
     # --- замовлення ---
 
     async def create_order(
-        self, user: dict, reading: Reading, express: bool, question: str | None
+        self, user: dict, reading: Reading, express: bool, question: str | None, payments: bool
     ) -> dict:
+        """Без оплати замовлення має ціну 0 і одразу йде в роботу."""
         price = reading.express if express else reading.price
+        created = now()
         return await self._one(
             "INSERT INTO orders (user_id, title, express, term, price_uah, price_eur, full_name, "
-            "birth_date, photo_id, question, status, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+            "birth_date, photo_id, question, status, created_at, paid_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
             user["id"],
             reading.title,
             int(express),
             "до 3 годин" if express else reading.term,
-            price.uah,
-            price.eur,
+            price.uah if payments else 0,
+            price.eur if payments else None,
             user["full_name"],
             user["birth_date"],
             user["photo_id"],
             question,
-            AWAITING,
-            now(),
+            AWAITING if payments else PAID,
+            created,
+            None if payments else created,
         )
 
     async def order(self, order_id: int) -> dict | None:

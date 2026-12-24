@@ -43,8 +43,8 @@ async def test_list_shows_every_reading_and_carousel_turns(tg, catalog):
 
 
 def test_cards_fit_telegram_limits(catalog):
-    assert len(ui.readings_list(catalog)) < 4096
-    assert all(len(ui.card_caption(r)) <= 1024 for r in catalog.readings)
+    assert len(ui.readings_list(catalog, True)) < 4096
+    assert all(len(ui.card_caption(r, True)) <= 1024 for r in catalog.readings)
 
 
 async def test_order_from_choice_to_answer(tg):
@@ -240,6 +240,37 @@ async def test_draft_survives_menu_press(tg):
     assert len(copied["message_ids"]) == 1
 
 
+async def test_free_order_skips_payment(tg):
+    tg.config = Config("1:TEST", READER, ADMIN, "", payments=False)
+    assert "Усе готово" in await tg.setup()
+    await tg.send(CLIENT, "/start")
+    await tg.send(CLIENT, "🔮 Як все відбувається")
+    await tg.send(CLIENT, "💰 Прайс")
+    await place_order(tg)
+
+    assert (await tg.db.order(1))["status"] == PAID
+    seen = tg.texts(CLIENT) + tg.texts(READER) + tg.texts(ADMIN)
+    assert not any(word in seen for word in ("грн", "€", "оплат", "Оплат", "Monobank", "TARO"))
+    assert "💰 Прайс" not in str([c.get("reply_markup") for c in tg.to(CLIENT)])
+    assert "прийнято" in tg.texts(CLIENT)
+    assert "Олена Коваль" in tg.texts(READER) and "Олена" not in tg.texts(ADMIN)
+    assert "block:1:1" in tg.buttons(tg.to(ADMIN)[-1])
+
+    await tg.press(READER, "reply:order:1")
+    await tg.send(READER, "Карти кажуть...")
+    await tg.press(READER, "draft:send")
+    assert (await tg.db.order(1))["status"] == DONE
+
+
+async def test_free_mode_ignores_express(tg, catalog):
+    tg.config = Config("1:TEST", READER, ADMIN, "", payments=False)
+    first = replace(catalog.readings[0], express=Price(2000, 40))
+    tg.catalog = replace(catalog, readings=(first, *catalog.readings[1:]))
+    await place_order(tg)
+    order = await tg.db.order(1)
+    assert (order["express"], order["price_uah"], order["term"]) == (0, 0, "1 доба")
+
+
 async def test_only_id_works_until_configured(tg):
     tg.config = Config("1:TEST", None, None, "")
     await tg.send(CLIENT, "/id")
@@ -261,6 +292,9 @@ def test_config_errors_are_explained():
         read_config({}.get)
     with pytest.raises(ConfigError):
         read_config({"BOT_TOKEN": "1:x", "READER_ID": "@olena"}.get)
+    with pytest.raises(ConfigError):
+        read_config({"BOT_TOKEN": "1:x", "PAYMENTS": "ні"}.get)
+    assert not read_config({"BOT_TOKEN": "1:x", "PAYMENTS": "off"}.get).payments
     with pytest.raises(ConfigError):
         read_config({"BOT_TOKEN": "1:x", "JAR_URL": "https://example.com"}.get)
 

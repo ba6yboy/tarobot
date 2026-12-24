@@ -150,7 +150,10 @@ async def send_order(ctx: Context, chat_id: int, order: dict, client: dict) -> N
     """Особисті дані бачить лише таролог і лише після оплати."""
     is_reader = chat_id == ctx.config.reader_id
     full = is_reader and order["status"] != CLAIMED
-    status = "Очікує підтвердження оплати" if order["status"] == CLAIMED else "Оплачено"
+    if order["status"] == CLAIMED:
+        status = "Очікує підтвердження оплати"
+    else:
+        status = "Оплачено" if order["price_uah"] else "Замовлення в роботі"
     text = ui.order_details(order) if full else ui.order_summary(order)
     await ctx.tg.send(
         chat_id, f"<b>{status}</b>\n\n{text}", ui.order_keyboard(order, client, is_reader)

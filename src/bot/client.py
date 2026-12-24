@@ -3,7 +3,7 @@
 import re
 from datetime import UTC, date, datetime, timedelta
 
-from . import ui
+from . import staff, ui
 from .catalog import Reading
 from .context import Context, TelegramError
 from .db import AWAITING, CLAIMED
@@ -18,18 +18,23 @@ GONE = "Цього розкладу вже немає. Відкрий списо
 
 async def on_message(ctx: Context, message: dict) -> None:
     text = message.get("text")
-    menu = ctx.catalog
+    menu, payments = ctx.catalog, ctx.config.payments
     if text and text.split()[0] == "/start":
         await ctx.set_state()
-        await ctx.reply(ui.q(menu.start.text), ui.main_menu(menu, ctx.is_staff))
+        await ctx.reply(ui.q(menu.start.text), ui.main_menu(menu, ctx.is_staff, payments))
     elif text == menu.price.label:
         await ctx.set_state()
+        if not payments:
+            # Кнопка лишилась на екрані з часу, коли оплату було ввімкнено.
+            markup = ui.main_menu(menu, ctx.is_staff, payments)
+            await ctx.reply("Зараз розклади безкоштовні 💛 Обирай будь-який у меню.", markup)
+            return
         button = ui.btn("🃏 Переглянути розклади", "list")
         await ctx.reply(ui.q(menu.price.text), ui.inline([button]))
     elif text == menu.how.label:
         await ctx.set_state()
         button = ui.btn("🃏 Обрати розклад", "list")
-        await ctx.reply(ui.q(menu.how.text), ui.inline([button]))
+        await ctx.reply(ui.q(menu.how.shown(payments)), ui.inline([button]))
     elif text == menu.list.label:
         await ctx.set_state()
         await show_readings(ctx)
@@ -87,13 +92,13 @@ def card_photo(ctx: Context, reading: Reading) -> str:
 
 
 async def show_readings(ctx: Context) -> None:
-    await ctx.reply(ui.readings_list(ctx.catalog))
+    await ctx.reply(ui.readings_list(ctx.catalog, ctx.config.payments))
     first = ctx.catalog.readings[0]
     await ctx.tg.call(
         "sendPhoto",
         chat_id=ctx.me,
         photo=card_photo(ctx, first),
-        caption=ui.card_caption(first),
+        caption=ui.card_caption(first, ctx.config.payments),
         parse_mode="HTML",
         reply_markup=ui.card_keyboard(ctx.catalog, first.no),
     )
@@ -112,7 +117,7 @@ async def turn_card(ctx: Context, call: dict, no: int) -> None:
             media={
                 "type": "photo",
                 "media": card_photo(ctx, reading),
-                "caption": ui.card_caption(reading),
+                "caption": ui.card_caption(reading, ctx.config.payments),
                 "parse_mode": "HTML",
             },
             reply_markup=ui.card_keyboard(ctx.catalog, no),
@@ -133,7 +138,7 @@ async def order_start(ctx: Context, call: dict, no: int) -> None:
         await ctx.tg.answer(call, GONE, alert=True)
         return
     await ctx.tg.answer(call)
-    if not reading.express:
+    if not (ctx.config.payments and reading.express):
         await check_profile(ctx, reading, express=False)
         return
     await ctx.set_state("format", reading=no)
@@ -267,8 +272,27 @@ async def create_order(ctx: Context, question: str | None) -> None:
     if not reading or (state["express"] and not reading.express):
         await ctx.reply(GONE)
         return
-    order = await ctx.db.create_order(ctx.user, reading, state["express"], question)
+    payments = ctx.config.payments
+    # Експрес обирають за ціною, тож без оплати всі розклади звичайні.
+    express = state["express"] and payments
+    order = await ctx.db.create_order(ctx.user, reading, express, question, payments)
+    if not payments:
+        await accept_free_order(ctx, order)
+        return
     await ctx.reply(ui.payment_text(order), ui.payment_keyboard(ctx.config.jar_url, order))
+
+
+async def accept_free_order(ctx: Context, order: dict) -> None:
+    for staff_id in ctx.config.staff_ids:
+        try:
+            await staff.send_order(ctx, staff_id, order, ctx.user)
+        except TelegramError as error:
+            # Замовлення не губиться: воно є в меню «Замовлення».
+            print(f"Не вдалося повідомити {staff_id} про замовлення {order['id']}: {error}")
+    await ctx.reply(
+        f"✅ Замовлення №{order['id']} прийнято! Розклад «{ui.q(order['title'])}» вже в роботі. "
+        f"Термін: {ui.q(order['term'])}. Відповідь прийде сюди."
+    )
 
 
 async def claim_payment(ctx: Context, call: dict, order_id: int) -> None:
