@@ -1,44 +1,37 @@
 """Клавіатури та оформлення повідомлень."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from html import escape
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
-
-from aiogram.types import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    KeyboardButton,
-    ReplyKeyboardMarkup,
-)
-from aiogram.utils.text_decorations import html_decoration
 
 from .catalog import Catalog, Reading
 from .db import CLAIMED
 
-KYIV = ZoneInfo("Europe/Kyiv")
 STAFF_ORDERS = "📋 Замовлення"
 STAFF_CLIENTS = "👥 Клієнти"
 
-q = html_decoration.quote
+
+def q(text: str) -> str:
+    return escape(text, quote=False)
 
 
-def btn(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=text, callback_data=data)
+def btn(text: str, data: str) -> dict:
+    return {"text": text, "callback_data": data}
 
 
-def inline(*rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=list(rows))
+def inline(*rows: list[dict]) -> dict:
+    return {"inline_keyboard": list(rows)}
 
 
 # --- клієнт ---
 
 
-def main_menu(catalog: Catalog, staff: bool) -> ReplyKeyboardMarkup:
-    price, how, readings, ask = (KeyboardButton(text=t) for t in catalog.menu_labels)
+def main_menu(catalog: Catalog, staff: bool) -> dict:
+    price, how, readings, ask = ({"text": t} for t in catalog.menu_labels)
     rows = [[readings, price], [how], [ask]]
     if staff:
-        rows.append([KeyboardButton(text=STAFF_ORDERS), KeyboardButton(text=STAFF_CLIENTS)])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=True)
+        rows.append([{"text": STAFF_ORDERS}, {"text": STAFF_CLIENTS}])
+    return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
 
 
 def readings_list(catalog: Catalog) -> str:
@@ -54,7 +47,7 @@ def card_caption(r: Reading) -> str:
     return text
 
 
-def card_keyboard(catalog: Catalog, no: int) -> InlineKeyboardMarkup:
+def card_keyboard(catalog: Catalog, no: int) -> dict:
     numbers = [r.no for r in catalog.readings]
     i = numbers.index(no)
     return inline(
@@ -88,10 +81,10 @@ def payment_code(order_id: int) -> str:
     return f"TARO-{order_id}"
 
 
-def payment_keyboard(jar_url: str, order) -> InlineKeyboardMarkup:
+def payment_keyboard(jar_url: str, order) -> dict:
     query = urlencode({"a": order["price_uah"], "t": payment_code(order["id"])})
     return inline(
-        [InlineKeyboardButton(text="💳 Оплатити на банку", url=f"{jar_url}?{query}")],
+        [{"text": "💳 Оплатити на банку", "url": f"{jar_url}?{query}"}],
         [btn("✅ Оплату надіслано", f"claim:{order['id']}")],
     )
 
@@ -99,20 +92,31 @@ def payment_keyboard(jar_url: str, order) -> InlineKeyboardMarkup:
 # --- таролог та адміністратор ---
 
 
-def block_button(user) -> InlineKeyboardButton:
+def block_button(user) -> dict:
     if user["blocked"]:
         return btn("✅ Розблокувати користувача", f"block:{user['id']}:0")
     return btn("🚫 Заблокувати користувача", f"block:{user['id']}:1")
 
 
-def with_block_state(markup: InlineKeyboardMarkup, user) -> InlineKeyboardMarkup:
+def with_block_state(markup: dict, user) -> dict:
     """Та сама клавіатура з оновленою кнопкою блокування."""
     return inline(
         *(
-            [block_button(user) if (b.callback_data or "").startswith("block:") else b for b in row]
-            for row in markup.inline_keyboard
+            [
+                block_button(user) if b.get("callback_data", "").startswith("block:") else b
+                for b in row
+            ]
+            for row in markup["inline_keyboard"]
         )
     )
+
+
+def time_left(order) -> str:
+    allowed = timedelta(hours=3 if order["express"] else 24)
+    left = datetime.fromisoformat(order["paid_at"]) + allowed - datetime.now(UTC)
+    minutes = round(abs(left).total_seconds() / 60)
+    text = f"{minutes // 60} год {minutes % 60} хв"
+    return f"⏳ На відповідь лишилось {text}" if left > timedelta() else f"⚠️ Прострочено на {text}"
 
 
 def order_summary(order) -> str:
@@ -123,9 +127,7 @@ def order_summary(order) -> str:
         f"💰 {order['price_uah']} грн · коментар <code>{payment_code(order['id'])}</code>",
     ]
     if order["paid_at"]:
-        hours = 3 if order["express"] else 24
-        due = datetime.fromisoformat(order["paid_at"]) + timedelta(hours=hours)
-        lines.append(f"⏳ Відповісти до {due.astimezone(KYIV):%d.%m %H:%M}")
+        lines.append(time_left(order))
     return "\n".join(lines)
 
 
@@ -139,7 +141,7 @@ def order_details(order) -> str:
     )
 
 
-def order_keyboard(order, user, is_reader: bool) -> InlineKeyboardMarkup:
+def order_keyboard(order, user, is_reader: bool) -> dict:
     rows = []
     if order["status"] == CLAIMED:
         rows.append(
@@ -154,11 +156,11 @@ def order_keyboard(order, user, is_reader: bool) -> InlineKeyboardMarkup:
     return inline(*rows)
 
 
-def question_keyboard(user) -> InlineKeyboardMarkup:
+def question_keyboard(user) -> dict:
     return inline([btn("✍️ Відповісти", f"reply:user:{user['id']}")], [block_button(user)])
 
 
-def clients_keyboard(rows, page: int, has_more: bool) -> InlineKeyboardMarkup:
+def clients_keyboard(rows, page: int, has_more: bool) -> dict:
     keys = [
         [btn(f"{'🚫 ' if u['blocked'] else ''}Клієнт №{u['id']}", f"client:{u['id']}")]
         for u in rows

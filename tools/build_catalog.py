@@ -1,9 +1,21 @@
-"""Розклади, ціни та тексти кнопок з Excel-файлу."""
+"""Переносить розклади, ціни та тексти з Excel у src/bot/catalog_data.py.
 
-from dataclasses import dataclass
+Запуск: python tools/build_catalog.py
+"""
+
+import sys
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from bot.catalog import Button, Catalog, Price, Reading  # noqa: E402
+
+SOURCE = ROOT / "data" / "pricelist.xlsx"
+TARGET = ROOT / "src" / "bot" / "catalog_data.py"
+IMAGES = ROOT / "public" / "images"
 
 READINGS_SHEET = "Розклади"
 BUTTONS_SHEET = "Кнопки"
@@ -22,49 +34,6 @@ REQUIRED = (COL_NO, COL_TITLE, COL_ABOUT, COL_QUESTIONS, COL_UAH, COL_EUR, COL_T
 
 class CatalogError(Exception):
     """Excel-файл заповнено не так, як очікує бот."""
-
-
-@dataclass(frozen=True)
-class Price:
-    uah: int
-    eur: int | None
-
-    def __str__(self) -> str:
-        return f"{self.uah} грн" + (f" ({self.eur} €)" if self.eur else "")
-
-
-@dataclass(frozen=True)
-class Reading:
-    no: int
-    title: str
-    about: str
-    questions: tuple[str, ...]
-    price: Price
-    term: str
-    express: Price | None
-
-
-@dataclass(frozen=True)
-class Button:
-    label: str
-    text: str
-
-
-@dataclass(frozen=True)
-class Catalog:
-    readings: tuple[Reading, ...]
-    start: Button
-    price: Button
-    how: Button
-    list: Button
-    ask: Button
-
-    def get(self, no: int) -> Reading | None:
-        return next((r for r in self.readings if r.no == no), None)
-
-    @property
-    def menu_labels(self) -> tuple[str, ...]:
-        return (self.price.label, self.how.label, self.list.label, self.ask.label)
 
 
 def _amount(value, where: str, required: bool = True) -> int | None:
@@ -118,6 +87,7 @@ def _load_readings(ws) -> tuple[Reading, ...]:
                 ),
                 term=str(cells[COL_TERM]).strip(),
                 express=Price(express_uah, express_eur) if express_uah else None,
+                image=f"{no}.jpg" if (IMAGES / f"{no}.jpg").exists() else "default.jpg",
             )
         )
     if len({r.no for r in readings}) != len(readings):
@@ -145,3 +115,19 @@ def load_catalog(path: Path) -> Catalog:
         if name not in wb.sheetnames:
             raise CatalogError(f"У файлі {path.name} немає аркуша «{name}».")
     return Catalog(_load_readings(wb[READINGS_SHEET]), *_load_buttons(wb[BUTTONS_SHEET]))
+
+
+def render(catalog: Catalog) -> str:
+    return (
+        "# Файл створено автоматично: python tools/build_catalog.py. Не редагуй вручну.\n"
+        "from .catalog import Button, Catalog, Price, Reading\n\n"
+        f"CATALOG = {catalog!r}\n"
+    )
+
+
+if __name__ == "__main__":
+    try:
+        TARGET.write_text(render(load_catalog(SOURCE)), encoding="utf-8")
+    except CatalogError as error:
+        sys.exit(f"Помилка в {SOURCE.name}: {error}")
+    print(f"Оновлено {TARGET.relative_to(ROOT)}")

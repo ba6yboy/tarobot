@@ -1,4 +1,7 @@
 .env
+.dev.vars
+.wrangler/
+node_modules/
 .venv/
 __pycache__/
 .pytest_cache/
@@ -6,3 +9,4 @@ __pycache__/
 *.db
 *.db-*
 ~$*
+_old/

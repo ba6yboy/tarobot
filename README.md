@@ -3,53 +3,33 @@
 Telegram-бот для замовлення розкладів Таро. Клієнт обирає розклад у каруселі, оплачує на банку
 Monobank, таролог отримує замовлення та відповідає через бота.
 
-## Запуск
+Написаний на Python, працює на безкоштовному плані Cloudflare Workers, дані зберігає в базі D1.
 
-Потрібен Python 3.12 або новіший.
+## Запуск на Cloudflare
 
-1. Створи бота в [@BotFather](https://t.me/BotFather) командою `/newbot` і скопіюй токен.
-2. У теці проєкту (Windows, PowerShell):
+1. **Бот.** Створи його в [@BotFather](https://t.me/BotFather) командою `/newbot` і скопіюй токен.
+2. **База.** Зареєструйся на [dash.cloudflare.com](https://dash.cloudflare.com), відкрий розділ D1
+   і створи базу `tarobot`. Скопіюй її Database ID у `wrangler.jsonc`:
 
-   ```powershell
-   py -m venv .venv
-   .venv\Scripts\python -m pip install -r requirements.txt
-   copy .env.example .env
+   ```jsonc
+   "d1_databases": [{ "binding": "DB", "database_name": "tarobot", "database_id": "ТУТ_ID" }],
    ```
 
-   На Linux чи macOS: `python3 -m venv .venv`, `.venv/bin/python -m pip install -r requirements.txt`,
-   `cp .env.example .env`.
-3. Встав токен у `.env` (`BOT_TOKEN`) і запусти бота: `.venv\Scripts\python -m bot`.
-4. Таролог та адміністратор відкривають бота, натискають «Start» і пишуть `/id`.
-   Без цього кроку Telegram не дозволить боту писати їм першим.
-5. Впиши обидва ID (`READER_ID`, `ADMIN_ID`) та посилання на банку (`JAR_URL`) у `.env`
-   і перезапусти бота. Якщо таролог і адміністратор одна людина, вкажи той самий ID двічі.
+   Database ID не секретний, його можна зберігати в репозиторії.
+3. **Код.** Workers & Pages → Create application → GitHub → репозиторій `tarobot`. Налаштування:
+   - назва: `tarobot` (має збігатися з `name` у `wrangler.jsonc`);
+   - гілка: та, де лежить цей код;
+   - Build command: `pip install openpyxl && python tools/build_catalog.py`;
+   - Deploy command: `npx wrangler deploy`.
+4. **Змінні.** У створеному Worker: Settings → Variables and Secrets. `BOT_TOKEN` додай як Secret.
+   `JAR_URL` (посилання `https://send.monobank.ua/jar/...`), `READER_ID` і `ADMIN_ID` можна як текст.
+5. **Підключення.** Відкрий у браузері `https://<адреса Worker>/setup`. Сторінка створить таблиці,
+   під'єднає бота до Telegram і скаже, чого ще бракує.
+6. **ID.** Таролог та адміністратор відкривають бота, тиснуть «Start» і пишуть `/id`. Впиши числа в
+   `READER_ID` та `ADMIN_ID` і ще раз відкрий `/setup`. Якщо це одна людина, вкажи той самий ID двічі.
+   Без «Start» Telegram не дозволить боту писати їм першим.
 
-Бот працює, доки запущена програма. Одночасно може працювати лише одна копія з тим самим токеном.
-
-## Цілодобова робота на Railway
-
-[Railway](https://railway.com) бере код із GitHub і збирає його за `Dockerfile`. План Hobby коштує
-$5 на місяць.
-
-1. Зареєструйся через GitHub, обери план Hobby, створи проєкт із репозиторію `tarobot`.
-2. Клацни правою кнопкою на полотні проєкту, створи Volume, приєднай його до сервісу з mount path
-   `/data`. **Без диска база клієнтів зникатиме після кожного оновлення.**
-3. У сервісі відкрий Variables і додай `BOT_TOKEN`, `READER_ID`, `ADMIN_ID`, `JAR_URL` (як у `.env`)
-   та `DB_PATH` зі значенням `/data/bot.db`.
-4. У Settings сервісу вистав Restart Policy: Always. Serverless має бути вимкнено,
-   публічний домен боту не потрібен.
-5. Зупини бота на своєму комп'ютері, застосуй зміни в Railway і напиши боту `/start`.
-
-Далі кожна зміна в гілці, під'єднаній до Railway, оновлює бота сама. Нові ціни теж: заміни
-`data/pricelist.xlsx` у репозиторії.
-
-`Dockerfile` підходить і для власного сервера (VPS):
-
-```
-docker build -t tarobot .
-docker run -d --name tarobot --restart always --env-file .env \
-  -e DB_PATH=/data/bot.db -v tarobot-data:/data tarobot
-```
+Токен вписуй лише в Cloudflare, ніколи в код.
 
 ## Як це працює
 
@@ -66,19 +46,22 @@ docker run -d --name tarobot --restart always --env-file .env \
 
 ## Тексти, ціни та зображення
 
-Усе в `data/pricelist.xlsx`, після змін бота треба перезапустити.
+Усе в `data/pricelist.xlsx`. Заміни файл у репозиторії, і Cloudflare сам оновить бота.
 
 - Аркуш «Розклади»: назви, описи, питання, ціни. Новий розклад додається новим номером.
 - Колонки «Експрес грн.» та «Експрес євро»: якщо вписати ціну, бот запропонує формат «до 3 годин».
 - Аркуш «Кнопки»: назви кнопок і тексти. Порядок п'яти рядків не змінюй.
-- Зображення: `images/<номер розкладу>.jpg`. Якщо файлу немає, бот візьме `images/default.jpg`.
+- Зображення: `public/images/<номер розкладу>.jpg`. Якщо файлу немає, бот візьме `default.jpg`.
 
-## Дані
+## Якщо бот мовчить
 
-Клієнти та замовлення зберігаються у `data/bot.db` (або там, де вказує `DB_PATH`). Там особисті дані, тому файл не потрапляє в git,
-як і `.env`. Роби його резервну копію.
+У Worker відкрий Logs. Помилка `exceededCpu` або 1102 означає, що запиту не вистачило 10 мс
+процесорного часу, які дає безкоштовний план.
 
-## Тести
+## Для розробника
+
+`src/entry.py` приймає запити Cloudflare, решта логіки в `src/bot` не залежить від нього.
+`src/bot/catalog_data.py` створюється з Excel командою `python tools/build_catalog.py`.
 
 ```
 python -m pip install -r requirements-dev.txt
