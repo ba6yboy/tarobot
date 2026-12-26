@@ -39,7 +39,7 @@ class Config:
         """Позначка для списку клієнтів: адмін і таролог теж можуть замовляти."""
         roles = {"таролог": self.reader_id, "адмін": self.admin_id}
         names = [name for name, staff_id in roles.items() if staff_id == tg_id]
-        return f" ({', '.join(names)})" if names else ""
+        return ", ".join(names)
 
     @property
     def missing(self) -> list[str]:

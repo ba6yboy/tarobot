@@ -15,7 +15,8 @@ async def handle_update(
     message = call.get("message") if call else update.get("message")
     if not message or message["chat"]["type"] != "private":
         return
-    sender = (call or message)["from"]["id"]
+    author = (call or message)["from"]
+    sender = author["id"]
     text = None if call else message.get("text")
 
     if text == "/id":
@@ -26,7 +27,8 @@ async def handle_update(
             await tg.send(sender, "Бот ще налаштовується. Команда /id покаже твій Telegram ID.")
         return
 
-    ctx = Context(config, tg, db, catalog, site, await db.ensure_user(sender))
+    user = await db.ensure_user(sender, author.get("username", ""))
+    ctx = Context(config, tg, db, catalog, site, user)
     if ctx.user["blocked"] and not ctx.is_staff:
         if call:
             await tg.answer(call, BLOCKED_TEXT, alert=True)

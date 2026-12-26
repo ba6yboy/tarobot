@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 from build_catalog import SOURCE, TARGET, load_catalog, render
-from conftest import ADMIN, CLIENT, READER, photo
+from conftest import ADMIN, CLIENT, READER, photo, sqlite_db
 
 from bot import ui
 from bot.catalog import Price
@@ -129,7 +129,7 @@ async def test_missing_payment_returns_order_to_client(tg):
 async def test_question_is_anonymous_and_answered(tg):
     await tg.send(CLIENT, "Чи варто міняти роботу?")
     assert "Чи варто міняти роботу?" in tg.texts(READER)
-    assert "ecret" not in tg.texts(READER) and "Секретне" not in tg.texts(READER)
+    assert "olena_k" not in tg.texts(READER) and "Секретне" not in tg.texts(READER)
     assert str(CLIENT) not in tg.texts(READER)
     await tg.press(READER, "reply:user:1")
     await tg.send(READER, "Так")
@@ -169,7 +169,11 @@ async def test_clients_list_includes_staff(tg):
     await tg.send(ADMIN, "👥 Клієнти")
     rows = tg.to(ADMIN)[-1]["reply_markup"]["inline_keyboard"]
     labels = [row[0]["text"] for row in rows]
-    assert labels == ["Клієнт №3 (адмін)", "Клієнт №2", "Клієнт №1 (таролог)"]
+    assert labels == [
+        "Клієнт №3 (без ніка, адмін)",
+        "Клієнт №2 (@olena_k)",
+        "Клієнт №1 (без ніка, таролог)",
+    ]
 
     await tg.press(ADMIN, "client:1")
     assert not tg.buttons(tg.to(ADMIN)[-1])
@@ -285,20 +289,44 @@ async def test_orders_list_shows_client_nick(tg):
         assert "клієнт №1 (@olena_k)" in tg.texts(staff)
 
     tg.nicks.clear()
+    await tg.send(CLIENT, "/start")
     await tg.send(ADMIN, "📋 Замовлення")
     assert "клієнт №1 (без ніка)" in tg.texts(ADMIN)
 
-    # Telegram не відповів про клієнта: замовлення однаково видно.
-    tg.dead_chats.add(CLIENT)
-    await tg.send(READER, "📋 Замовлення")
-    assert "клієнт №1 (нік невідомий)" in tg.texts(READER)
+
+async def test_old_database_gets_nicks(tg):
+    tg.db = sqlite_db(legacy=True)
+    await tg.db.create_schema()
+    for tg_id in range(CLIENT, CLIENT + 5):
+        await tg.db._run("INSERT INTO users (tg_id, created_at) VALUES (?, '2026-12-24')", tg_id)
+    tg.nicks[CLIENT + 4] = "ira"
+    tg.dead_chats.add(CLIENT + 3)
+
+    await tg.send(ADMIN, "👥 Клієнти")
+    first = str(tg.to(ADMIN)[-1])
+    assert "№5 (@ira)" in first and "№4 (нік невідомий)" in first and "№3 (без ніка)" in first
+    # Решту бот дізнається наступного разу, щоб не перевищити ліміт Cloudflare.
+    assert "№1 (нік невідомий)" in first
+    await tg.send(ADMIN, "👥 Клієнти")
+    second = str(tg.to(ADMIN)[-1])
+    assert "№1 (@olena_k)" in second and "№4 (нік невідомий)" in second
 
 
-async def test_questions_stay_without_nick(tg):
+async def test_reader_sees_nick_only_after_order(tg):
+    tg.config = Config("1:TEST", READER, ADMIN, "", payments=False)
     await tg.send(CLIENT, "Чи варто міняти роботу?")
+    await tg.send(READER, "👥 Клієнти")
+    await tg.press(READER, "client:1")
+    assert "olena_k" not in str(tg.to(READER))
     await tg.send(ADMIN, "👥 Клієнти")
     await tg.press(ADMIN, "client:1")
-    assert "olena_k" not in tg.texts(READER) + tg.texts(ADMIN)
+    assert "Клієнт №1 (@olena_k)" in str(tg.to(ADMIN)[0])
+    assert "Клієнт №1</b> (@olena_k)" in tg.texts(ADMIN)
+
+    await place_order(tg)
+    tg.clear()
+    await tg.send(READER, "👥 Клієнти")
+    assert "Клієнт №1 (@olena_k)" in str(tg.to(READER))
 
 
 async def test_free_mode_ignores_express(tg, catalog):

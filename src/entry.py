@@ -5,6 +5,7 @@ import json
 import traceback
 from urllib.parse import urlsplit
 
+from pyodide.ffi import jsnull
 from workers import Response, WorkerEntrypoint, fetch
 
 from bot.app import handle_update, setup
@@ -33,7 +34,9 @@ def database(binding) -> Db:
         statement = binding.prepare(sql)
         if args:
             statement = statement.bind(*args)
-        return (await statement.all()).results.to_py()
+        rows = (await statement.all()).results.to_py()
+        # NULL з бази приходить як jsnull, а решта коду чекає None.
+        return [{k: None if v is jsnull else v for k, v in row.items()} for row in rows]
 
     return Db(query)
 

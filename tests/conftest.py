@@ -1,6 +1,7 @@
 """Фальшивий Telegram і SQLite замість D1: логіка бота справжня, запити нікуди не йдуть."""
 
 import json
+import re
 import sqlite3
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from bot.app import handle_update, setup
 from bot.catalog_data import CATALOG
 from bot.context import Config, Telegram
-from bot.db import Db
+from bot.db import SCHEMA, Db
 
 CLIENT, READER, ADMIN = 100, 200, 300
 SITE = "https://bot.test"
@@ -18,8 +19,10 @@ def photo(file_id: str) -> list[dict]:
     return [{"file_id": file_id, "file_unique_id": file_id, "width": 1, "height": 1}]
 
 
-def sqlite_db() -> Db:
+def sqlite_db(legacy=False) -> Db:
     connection = sqlite3.connect(":memory:", isolation_level=None)
+    if legacy:  # таблиця, яку створила версія бота без ніків
+        connection.execute(re.sub(r"\n\s+nick TEXT[^\n]*", "", SCHEMA[0]))
     connection.row_factory = sqlite3.Row
 
     async def query(sql, args):
@@ -56,12 +59,16 @@ class FakeTelegram:
             result = [{"message_id": i} for i in params["message_ids"]]
         return json.dumps({"ok": True, "result": result})
 
+    def _author(self, who):
+        author = {"id": who, "first_name": "Секретне Ім'я"}
+        return author | ({"username": self.nicks[who]} if who in self.nicks else {})
+
     def _message(self, who, **content):
         self._n += 1
         return {
             "message_id": self._n,
             "chat": {"id": who, "type": "private"},
-            "from": {"id": who, "first_name": "Секретне Ім'я", "username": "secret"},
+            "from": self._author(who),
             **{k: v for k, v in content.items() if v is not None},
         }
 

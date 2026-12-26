@@ -11,6 +11,7 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         tg_id INTEGER NOT NULL UNIQUE,
+        nick TEXT,  -- NULL: ще не знаємо, порожній: у клієнта немає ніка
         full_name TEXT,
         birth_date TEXT,
         photo_id TEXT,
@@ -70,7 +71,19 @@ class Db:
 
     # --- клієнти ---
 
-    async def ensure_user(self, tg_id: int) -> dict:
+    async def ensure_user(self, tg_id: int, nick: str) -> dict:
+        user = await self._find_or_create(tg_id)
+        if "nick" not in user:
+            # База створена до появи ніків: додаємо колонку один раз.
+            await self._run("ALTER TABLE users ADD COLUMN nick TEXT")
+        if user.get("nick") != nick:
+            await self.save_nick(user["id"], nick)
+        return user | {"nick": nick}
+
+    async def save_nick(self, user_id: int, nick: str) -> None:
+        await self._run("UPDATE users SET nick = ? WHERE id = ?", nick, user_id)
+
+    async def _find_or_create(self, tg_id: int) -> dict:
         return await self._one("SELECT * FROM users WHERE tg_id = ?", tg_id) or await self._one(
             "INSERT INTO users (tg_id, created_at) VALUES (?, ?) "
             "ON CONFLICT (tg_id) DO UPDATE SET tg_id = excluded.tg_id RETURNING *",
@@ -104,7 +117,10 @@ class Db:
 
     async def clients(self, limit: int, offset: int) -> list[dict]:
         return await self._run(
-            "SELECT * FROM users ORDER BY id DESC LIMIT ? OFFSET ?", limit, offset
+            "SELECT *, EXISTS (SELECT 1 FROM orders WHERE user_id = users.id) AS has_orders "
+            "FROM users ORDER BY id DESC LIMIT ? OFFSET ?",
+            limit,
+            offset,
         )
 
     # --- замовлення ---

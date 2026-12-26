@@ -6,6 +6,8 @@ from .db import AWAITING, CLAIMED, DONE, PAID
 
 PAGE = 10
 ORDERS_AT_ONCE = 10  # безкоштовний Cloudflare обмежує кількість запитів на одне повідомлення
+NICKS_AT_ONCE = 3  # решту дізнаємося під час наступних натискань
+UNKNOWN = "?"  # у справжньому ніку такого символу не буває
 MAX_DRAFT = 100  # обмеження Telegram на одне копіювання
 
 
@@ -146,15 +148,35 @@ async def show_orders(ctx: Context) -> None:
         )
 
 
-async def client_nick(ctx: Context, client: dict) -> str:
-    """Питаємо Telegram щоразу: клієнт може змінити нік, а в базі ми його не зберігаємо."""
-    try:
-        chat = await ctx.tg.call("getChat", chat_id=client["tg_id"])
-    except TelegramError as error:
-        # Без ніка замовлення все одно треба показати.
-        print(f"Не вдалося дізнатися нік клієнта {client['id']}: {error}")
-        return " (нік невідомий)"
-    return f" (@{chat['username']})" if chat.get("username") else " (без ніка)"
+async def load_nicks(ctx: Context, clients: list[dict]) -> None:
+    """Дізнається ніки клієнтів, які не писали відтоді, як бот почав їх зберігати."""
+    for client in [c for c in clients if c["nick"] is None][:NICKS_AT_ONCE]:
+        try:
+            chat = await ctx.tg.call("getChat", chat_id=client["tg_id"])
+        except TelegramError as error:
+            print(f"Не вдалося дізнатися нік клієнта {client['id']}: {error}")
+            if error.code not in (400, 403):
+                continue
+            # Такий клієнт недоступний: більше не питаємо, доки він сам не напише.
+            chat = {"username": UNKNOWN}
+        client["nick"] = chat.get("username", "")
+        await ctx.db.save_nick(client["id"], client["nick"])
+
+
+def nick_note(client: dict) -> str:
+    if client["nick"] in (None, UNKNOWN):
+        return "нік невідомий"
+    return f"@{client['nick']}" if client["nick"] else "без ніка"
+
+
+def client_tag(ctx: Context, client: dict, has_orders: bool) -> str:
+    """Нік і роль біля номера клієнта.
+
+    Тарологу не показуємо ніки тих, хто лише питав: привітання обіцяє їм анонімність.
+    """
+    role = ctx.config.role(client["tg_id"])
+    hidden = ctx.is_reader and not has_orders and not role
+    return ui.tag("" if hidden else nick_note(client), role)
 
 
 async def send_order(ctx: Context, chat_id: int, order: dict, client: dict) -> None:
@@ -165,7 +187,8 @@ async def send_order(ctx: Context, chat_id: int, order: dict, client: dict) -> N
         status = "Очікує підтвердження оплати"
     else:
         status = "Оплачено" if order["price_uah"] else "Замовлення в роботі"
-    nick = await client_nick(ctx, client)
+    await load_nicks(ctx, [client])
+    nick = nick_note(client)
     text = ui.order_details(order, nick) if full else ui.order_summary(order, nick)
     await ctx.tg.send(
         chat_id, f"<b>{status}</b>\n\n{text}", ui.order_keyboard(order, client, is_reader)
@@ -240,7 +263,10 @@ async def block(ctx: Context, call: dict, user_id: int, blocked: bool) -> None:
 
 async def clients_page(ctx: Context, page: int) -> dict:
     rows = await ctx.db.clients(PAGE + 1, page * PAGE)
-    return ui.clients_keyboard(rows[:PAGE], page, len(rows) > PAGE, ctx.config.role)
+    shown = rows[:PAGE]
+    await load_nicks(ctx, shown)
+    tags = [client_tag(ctx, client, client["has_orders"]) for client in shown]
+    return ui.clients_keyboard(shown, tags, page, len(rows) > PAGE)
 
 
 async def show_clients(ctx: Context) -> None:
@@ -262,9 +288,12 @@ async def turn_clients(ctx: Context, call: dict, page: int) -> None:
 async def client_card(ctx: Context, call: dict, user_id: int) -> None:
     await ctx.tg.answer(call)
     client = await ctx.db.user(user_id)
-    role = ctx.config.role(client["tg_id"])
+    orders = await ctx.db.count_orders(user_id)
+    await load_nicks(ctx, [client])
+    tag = client_tag(ctx, client, orders > 0)
+    is_staff = client["tg_id"] in ctx.config.staff_ids
     await ctx.reply(
-        f"👤 <b>Клієнт №{client['id']}</b>{role}\nУ боті з {client['created_at'][:10]}\n"
-        f"Замовлень: {await ctx.db.count_orders(user_id)}",
-        None if role else ui.inline([ui.block_button(client)]),
+        f"👤 <b>Клієнт №{client['id']}</b>{ui.q(tag)}\nУ боті з {client['created_at'][:10]}\n"
+        f"Замовлень: {orders}",
+        None if is_staff else ui.inline([ui.block_button(client)]),
     )

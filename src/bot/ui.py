@@ -123,10 +123,16 @@ def time_left(order) -> str:
     return f"⏳ На відповідь лишилось {text}" if left > timedelta() else f"⚠️ Прострочено на {text}"
 
 
+def tag(*notes: str) -> str:
+    """Примітки в дужках після номера клієнта."""
+    shown = ", ".join(note for note in notes if note)
+    return f" ({shown})" if shown else ""
+
+
 def order_summary(order, nick: str = "") -> str:
     """Дані замовлення без особистої інформації."""
     lines = [
-        f"<b>Замовлення №{order['id']}</b> · клієнт №{order['user_id']}{q(nick)}",
+        f"<b>Замовлення №{order['id']}</b> · клієнт №{order['user_id']}{q(tag(nick))}",
         f"🃏 {q(order['title'])}{' ⚡ експрес' if order['express'] else ''}",
     ]
     if order["price_uah"]:
@@ -166,15 +172,15 @@ def question_keyboard(user) -> dict:
     return inline([btn("✍️ Відповісти", f"reply:user:{user['id']}")], [block_button(user)])
 
 
-def clients_keyboard(rows, page: int, has_more: bool, role) -> dict:
+def clients_keyboard(rows, tags: list[str], page: int, has_more: bool) -> dict:
     keys = [
         [
             btn(
-                f"{'🚫 ' if u['blocked'] else ''}Клієнт №{u['id']}{role(u['tg_id'])}",
+                f"{'🚫 ' if u['blocked'] else ''}Клієнт №{u['id']}{note}",
                 f"client:{u['id']}",
             )
         ]
-        for u in rows
+        for u, note in zip(rows, tags, strict=True)
     ]
     nav = []
     if page > 0:
