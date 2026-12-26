@@ -13,13 +13,13 @@ from bot.db import AWAITING, DONE, PAID
 LIST, ASK = "🃏 Розклади", "💬 Задати питання"
 
 
-async def place_order(tg, question="Його звати <Максим>"):
-    await tg.send(CLIENT, LIST)
-    await tg.press(CLIENT, "order:1")
-    await tg.send(CLIENT, "Олена Коваль")
-    await tg.send(CLIENT, "7.3.1995")
-    await tg.send(CLIENT, photo=photo("face"))
-    await tg.send(CLIENT, question)
+async def place_order(tg, who=CLIENT, question="Його звати <Максим>"):
+    await tg.send(who, LIST)
+    await tg.press(who, "order:1")
+    await tg.send(who, "Олена Коваль")
+    await tg.send(who, "7.3.1995")
+    await tg.send(who, photo=photo("face"))
+    await tg.send(who, question)
 
 
 async def paid_order(tg):
@@ -148,7 +148,7 @@ async def test_long_and_media_questions_keep_client_number(tg):
 
 @pytest.mark.parametrize("staff", [READER, ADMIN])
 async def test_both_staff_can_block_and_unblock(tg, staff):
-    await tg.send(CLIENT, "/start")
+    await place_order(tg)
     await tg.send(staff, "👥 Клієнти")
     await tg.press(staff, "client:1")
     await tg.press(staff, "block:1:1")
@@ -164,8 +164,8 @@ async def test_both_staff_can_block_and_unblock(tg, staff):
 
 
 async def test_clients_list_includes_staff(tg):
-    await tg.send(READER, "/start")
-    await tg.send(CLIENT, "/start")
+    for who in (READER, CLIENT, ADMIN):
+        await place_order(tg, who)
     await tg.send(ADMIN, "👥 Клієнти")
     rows = tg.to(ADMIN)[-1]["reply_markup"]["inline_keyboard"]
     labels = [row[0]["text"] for row in rows]
@@ -299,6 +299,9 @@ async def test_old_database_gets_nicks(tg):
     await tg.db.create_schema()
     for tg_id in range(CLIENT, CLIENT + 5):
         await tg.db._run("INSERT INTO users (tg_id, created_at) VALUES (?, '2026-12-24')", tg_id)
+        user = await tg.db._one("SELECT * FROM users WHERE tg_id = ?", tg_id)
+        user |= {"full_name": "Олена Коваль", "birth_date": "07.03.1995"}
+        await tg.db.create_order(user, tg.catalog.readings[0], False, None, payments=False)
     tg.nicks[CLIENT + 4] = "ira"
     tg.dead_chats.add(CLIENT + 3)
 
@@ -312,21 +315,20 @@ async def test_old_database_gets_nicks(tg):
     assert "№1 (@olena_k)" in second and "№4 (нік невідомий)" in second
 
 
-async def test_reader_sees_nick_only_after_order(tg):
+async def test_client_is_someone_who_ordered(tg):
     tg.config = Config("1:TEST", READER, ADMIN, "", payments=False)
     await tg.send(CLIENT, "Чи варто міняти роботу?")
-    await tg.send(READER, "👥 Клієнти")
-    await tg.press(READER, "client:1")
-    assert "olena_k" not in str(tg.to(READER))
-    await tg.send(ADMIN, "👥 Клієнти")
-    await tg.press(ADMIN, "client:1")
-    assert "Клієнт №1 (@olena_k)" in str(tg.to(ADMIN)[0])
-    assert "Клієнт №1</b> (@olena_k)" in tg.texts(ADMIN)
+    for staff in (READER, ADMIN):
+        await tg.send(staff, "👥 Клієнти")
+        assert "Клієнтів ще немає" in tg.texts(staff)
+        assert "olena_k" not in str(tg.to(staff))
 
     await place_order(tg)
-    tg.clear()
-    await tg.send(READER, "👥 Клієнти")
-    assert "Клієнт №1 (@olena_k)" in str(tg.to(READER))
+    for staff in (READER, ADMIN):
+        await tg.send(staff, "👥 Клієнти")
+        assert tg.buttons(tg.to(staff)[-1]) == ["client:1"]
+        await tg.press(staff, "client:1")
+        assert "Клієнт №1</b> (@olena_k)" in tg.texts(staff)
 
 
 async def test_free_mode_ignores_express(tg, catalog):

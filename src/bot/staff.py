@@ -261,16 +261,21 @@ async def block(ctx: Context, call: dict, user_id: int, blocked: bool) -> None:
         )
 
 
-async def clients_page(ctx: Context, page: int) -> dict:
+async def clients_page(ctx: Context, page: int) -> dict | None:
     rows = await ctx.db.clients(PAGE + 1, page * PAGE)
+    if not rows:
+        return None
     shown = rows[:PAGE]
     await load_nicks(ctx, shown)
-    tags = [client_tag(ctx, client, client["has_orders"]) for client in shown]
+    tags = [client_tag(ctx, client, has_orders=True) for client in shown]
     return ui.clients_keyboard(shown, tags, page, len(rows) > PAGE)
 
 
 async def show_clients(ctx: Context) -> None:
     markup = await clients_page(ctx, 0)
+    if not markup:
+        await ctx.reply("Клієнтів ще немає. Людина з'явиться тут після першого замовлення.")
+        return
     await ctx.reply("👥 Клієнти, спершу нові. 🚫 означає «заблоковано».", markup)
 
 

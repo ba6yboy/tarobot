@@ -116,9 +116,10 @@ class Db:
         )
 
     async def clients(self, limit: int, offset: int) -> list[dict]:
+        """Клієнт — це той, хто оформив хоча б одне замовлення."""
         return await self._run(
-            "SELECT *, EXISTS (SELECT 1 FROM orders WHERE user_id = users.id) AS has_orders "
-            "FROM users ORDER BY id DESC LIMIT ? OFFSET ?",
+            "SELECT * FROM users WHERE id IN (SELECT user_id FROM orders) "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
             limit,
             offset,
         )
