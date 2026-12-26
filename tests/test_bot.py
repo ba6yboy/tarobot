@@ -262,6 +262,31 @@ async def test_free_order_skips_payment(tg):
     assert (await tg.db.order(1))["status"] == DONE
 
 
+async def test_orders_list_shows_client_nick(tg):
+    tg.config = Config("1:TEST", READER, ADMIN, "", payments=False)
+    await place_order(tg)
+    for staff in (READER, ADMIN):
+        tg.clear()
+        await tg.send(staff, "📋 Замовлення")
+        assert "клієнт №1 (@olena_k)" in tg.texts(staff)
+
+    tg.nicks.clear()
+    await tg.send(ADMIN, "📋 Замовлення")
+    assert "клієнт №1 (без ніка)" in tg.texts(ADMIN)
+
+    # Telegram не відповів про клієнта: замовлення однаково видно.
+    tg.dead_chats.add(CLIENT)
+    await tg.send(READER, "📋 Замовлення")
+    assert "клієнт №1 (нік невідомий)" in tg.texts(READER)
+
+
+async def test_questions_stay_without_nick(tg):
+    await tg.send(CLIENT, "Чи варто міняти роботу?")
+    await tg.send(ADMIN, "👥 Клієнти")
+    await tg.press(ADMIN, "client:1")
+    assert "olena_k" not in tg.texts(READER) + tg.texts(ADMIN)
+
+
 async def test_free_mode_ignores_express(tg, catalog):
     tg.config = Config("1:TEST", READER, ADMIN, "", payments=False)
     first = replace(catalog.readings[0], express=Price(2000, 40))

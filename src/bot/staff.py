@@ -146,6 +146,17 @@ async def show_orders(ctx: Context) -> None:
         )
 
 
+async def client_nick(ctx: Context, client: dict) -> str:
+    """Питаємо Telegram щоразу: клієнт може змінити нік, а в базі ми його не зберігаємо."""
+    try:
+        chat = await ctx.tg.call("getChat", chat_id=client["tg_id"])
+    except TelegramError as error:
+        # Без ніка замовлення все одно треба показати.
+        print(f"Не вдалося дізнатися нік клієнта {client['id']}: {error}")
+        return " (нік невідомий)"
+    return f" (@{chat['username']})" if chat.get("username") else " (без ніка)"
+
+
 async def send_order(ctx: Context, chat_id: int, order: dict, client: dict) -> None:
     """Особисті дані бачить лише таролог і лише після оплати."""
     is_reader = chat_id == ctx.config.reader_id
@@ -154,7 +165,8 @@ async def send_order(ctx: Context, chat_id: int, order: dict, client: dict) -> N
         status = "Очікує підтвердження оплати"
     else:
         status = "Оплачено" if order["price_uah"] else "Замовлення в роботі"
-    text = ui.order_details(order) if full else ui.order_summary(order)
+    nick = await client_nick(ctx, client)
+    text = ui.order_details(order, nick) if full else ui.order_summary(order, nick)
     await ctx.tg.send(
         chat_id, f"<b>{status}</b>\n\n{text}", ui.order_keyboard(order, client, is_reader)
     )

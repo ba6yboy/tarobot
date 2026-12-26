@@ -123,10 +123,10 @@ def time_left(order) -> str:
     return f"⏳ На відповідь лишилось {text}" if left > timedelta() else f"⚠️ Прострочено на {text}"
 
 
-def order_summary(order) -> str:
+def order_summary(order, nick: str = "") -> str:
     """Дані замовлення без особистої інформації."""
     lines = [
-        f"<b>Замовлення №{order['id']}</b> · клієнт №{order['user_id']}",
+        f"<b>Замовлення №{order['id']}</b> · клієнт №{order['user_id']}{q(nick)}",
         f"🃏 {q(order['title'])}{' ⚡ експрес' if order['express'] else ''}",
     ]
     if order["price_uah"]:
@@ -137,10 +137,10 @@ def order_summary(order) -> str:
     return "\n".join(lines)
 
 
-def order_details(order) -> str:
+def order_details(order, nick: str = "") -> str:
     """Повна картка для таролога."""
     return (
-        order_summary(order)
+        order_summary(order, nick)
         + f"\n\n👤 {q(order['full_name'])}\n🎂 {order['birth_date']}"
         + f"\n📷 {'фото нижче' if order['photo_id'] else 'без фото'}"
         + (f"\n\n💬 {q(order['question'])}" if order["question"] else "")

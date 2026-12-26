@@ -33,6 +33,7 @@ class FakeTelegram:
 
     def __init__(self):
         self.calls, self.dead_chats = [], set()
+        self.nicks = {CLIENT: "olena_k"}
         self.config = Config("1:TEST", READER, ADMIN, "https://send.monobank.ua/jar/TEST")
         self.catalog = CATALOG
         self.db = sqlite_db()
@@ -44,6 +45,11 @@ class FakeTelegram:
         if params.get("chat_id") in self.dead_chats:
             error = {"ok": False, "error_code": 403, "description": "Forbidden: bot was blocked"}
             return json.dumps(error)
+        if method == "getChat":
+            chat = {"id": params["chat_id"], "type": "private"}
+            if nick := self.nicks.get(params["chat_id"]):
+                chat["username"] = nick
+            return json.dumps({"ok": True, "result": chat})
         self.calls.append({"method": method, **params})
         result = {"message_id": 1000 + len(self.calls), "username": "test_bot"}
         if method == "copyMessages":
