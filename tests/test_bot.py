@@ -163,6 +163,20 @@ async def test_both_staff_can_block_and_unblock(tg, staff):
     assert "агов" in tg.texts(READER)
 
 
+async def test_clients_list_includes_staff(tg):
+    await tg.send(READER, "/start")
+    await tg.send(CLIENT, "/start")
+    await tg.send(ADMIN, "👥 Клієнти")
+    rows = tg.to(ADMIN)[-1]["reply_markup"]["inline_keyboard"]
+    labels = [row[0]["text"] for row in rows]
+    assert labels == ["Клієнт №3 (адмін)", "Клієнт №2", "Клієнт №1 (таролог)"]
+
+    await tg.press(ADMIN, "client:1")
+    assert not tg.buttons(tg.to(ADMIN)[-1])
+    await tg.forge(ADMIN, "block:1:1")
+    assert not (await tg.db.user(1))["blocked"]
+
+
 async def test_client_cannot_use_staff_buttons(tg):
     await place_order(tg)
     await tg.press(CLIENT, "claim:1")

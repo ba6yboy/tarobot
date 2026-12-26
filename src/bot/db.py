@@ -102,13 +102,9 @@ class Db:
             "UPDATE users SET blocked = ? WHERE id = ? RETURNING *", int(blocked), user_id
         )
 
-    async def clients(self, exclude: tuple[int, ...], limit: int, offset: int) -> list[dict]:
-        marks = ",".join("?" * len(exclude))
+    async def clients(self, limit: int, offset: int) -> list[dict]:
         return await self._run(
-            f"SELECT * FROM users WHERE tg_id NOT IN ({marks}) ORDER BY id DESC LIMIT ? OFFSET ?",
-            *exclude,
-            limit,
-            offset,
+            "SELECT * FROM users ORDER BY id DESC LIMIT ? OFFSET ?", limit, offset
         )
 
     # --- замовлення ---

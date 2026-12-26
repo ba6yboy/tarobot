@@ -166,9 +166,14 @@ def question_keyboard(user) -> dict:
     return inline([btn("✍️ Відповісти", f"reply:user:{user['id']}")], [block_button(user)])
 
 
-def clients_keyboard(rows, page: int, has_more: bool) -> dict:
+def clients_keyboard(rows, page: int, has_more: bool, role) -> dict:
     keys = [
-        [btn(f"{'🚫 ' if u['blocked'] else ''}Клієнт №{u['id']}", f"client:{u['id']}")]
+        [
+            btn(
+                f"{'🚫 ' if u['blocked'] else ''}Клієнт №{u['id']}{role(u['tg_id'])}",
+                f"client:{u['id']}",
+            )
+        ]
         for u in rows
     ]
     nav = []

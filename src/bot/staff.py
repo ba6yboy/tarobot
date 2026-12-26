@@ -220,6 +220,10 @@ async def payment(ctx: Context, call: dict, order_id: int, confirmed: bool) -> N
 
 
 async def block(ctx: Context, call: dict, user_id: int, blocked: bool) -> None:
+    client = await ctx.db.user(user_id)
+    if client["tg_id"] in ctx.config.staff_ids:
+        await ctx.tg.answer(call, "Адміна й таролога заблокувати не можна.", alert=True)
+        return
     client = await ctx.db.set_blocked(user_id, blocked)
     result = "заблоковано" if blocked else "розблоковано"
     await ctx.tg.answer(call, f"Клієнта №{user_id} {result}", alert=True)
@@ -234,22 +238,19 @@ async def block(ctx: Context, call: dict, user_id: int, blocked: bool) -> None:
         )
 
 
-async def clients_page(ctx: Context, page: int) -> tuple[list[dict], dict]:
-    rows = await ctx.db.clients(ctx.config.staff_ids, PAGE + 1, page * PAGE)
-    return rows, ui.clients_keyboard(rows[:PAGE], page, len(rows) > PAGE)
+async def clients_page(ctx: Context, page: int) -> dict:
+    rows = await ctx.db.clients(PAGE + 1, page * PAGE)
+    return ui.clients_keyboard(rows[:PAGE], page, len(rows) > PAGE, ctx.config.role)
 
 
 async def show_clients(ctx: Context) -> None:
-    rows, markup = await clients_page(ctx, 0)
-    if not rows:
-        await ctx.reply("Клієнтів ще немає.")
-        return
+    markup = await clients_page(ctx, 0)
     await ctx.reply("👥 Клієнти, спершу нові. 🚫 означає «заблоковано».", markup)
 
 
 async def turn_clients(ctx: Context, call: dict, page: int) -> None:
     await ctx.tg.answer(call)
-    _, markup = await clients_page(ctx, page)
+    markup = await clients_page(ctx, page)
     await ctx.tg.call(
         "editMessageReplyMarkup",
         chat_id=ctx.me,
@@ -261,8 +262,9 @@ async def turn_clients(ctx: Context, call: dict, page: int) -> None:
 async def client_card(ctx: Context, call: dict, user_id: int) -> None:
     await ctx.tg.answer(call)
     client = await ctx.db.user(user_id)
+    role = ctx.config.role(client["tg_id"])
     await ctx.reply(
-        f"👤 <b>Клієнт №{client['id']}</b>\nУ боті з {client['created_at'][:10]}\n"
+        f"👤 <b>Клієнт №{client['id']}</b>{role}\nУ боті з {client['created_at'][:10]}\n"
         f"Замовлень: {await ctx.db.count_orders(user_id)}",
-        ui.inline([ui.block_button(client)]),
+        None if role else ui.inline([ui.block_button(client)]),
     )

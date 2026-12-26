@@ -35,6 +35,12 @@ class Config:
         ids = (self.reader_id, self.admin_id)
         return tuple(dict.fromkeys(i for i in ids if i is not None))
 
+    def role(self, tg_id: int) -> str:
+        """Позначка для списку клієнтів: адмін і таролог теж можуть замовляти."""
+        roles = {"таролог": self.reader_id, "адмін": self.admin_id}
+        names = [name for name, staff_id in roles.items() if staff_id == tg_id]
+        return f" ({', '.join(names)})" if names else ""
+
     @property
     def missing(self) -> list[str]:
         """Що ще треба заповнити, щоб бот почав приймати замовлення."""
